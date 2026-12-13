@@ -212,7 +212,7 @@ namespace Cms21UiPlus
             if (window == null)
                 return;
 
-            EnsureInitialized(window);
+            EnsureInitialized(window, window != activeWindow);
             RebuildSourceOrder();
             activeWindow = window;
             RenderedRows.Clear();
@@ -479,9 +479,10 @@ namespace Cms21UiPlus
             });
         }
 
-        private static void EnsureInitialized(ShopListWindow window)
+        private static void EnsureInitialized(ShopListWindow window,
+            bool refresh = false)
         {
-            if (initialized || window == null || window.items == null)
+            if ((initialized && !refresh) || window == null || window.items == null)
                 return;
 
             Parts.Clear();
@@ -511,6 +512,39 @@ namespace Cms21UiPlus
                 seen.Add(entry);
             }
             initialized = true;
+        }
+
+        public static int AddItemsSilently(ShopListItemData[] additions)
+        {
+            if (!IsEnabled)
+                return -1;
+
+            UIManager ui = UIManager.Get();
+            ShopListWindow window = ui != null ? ui.ShopListWindow : null;
+            if (window == null || window.items == null || additions == null)
+                return 0;
+
+            EnsureInitialized(window, window != activeWindow);
+            int added = 0;
+            for (int i = 0; i < additions.Length; i++) {
+                ShopListItemData data = additions[i];
+                if (data == null || string.IsNullOrEmpty(data.ID))
+                    continue;
+                ShoppingListBackendEntry entry = AddNativeEntry(
+                    CaptureNativeEntry(data.ID, data.AdditionalData));
+                if (entry == null)
+                    continue;
+                added++;
+            }
+            if (added > 0) {
+                Persist(window);
+                if (window == activeWindow &&
+                    !ShoppingListShopFilterFeature.RefreshFromBackend(window)) {
+                    RebuildSourceOrder();
+                    RaiseDisplayChanged();
+                }
+            }
+            return added;
         }
 
         private static ShoppingListBackendEntry AddNativeEntry(
@@ -888,6 +922,7 @@ namespace Cms21UiPlus
         {
             if (window == null || window != activeWindow ||
                 window.items == null || window.items.Count != 0 ||
+                SourceOrder.Count == 0 ||
                 (!Input.GetKey(KeyCode.X) && !Input.GetKeyUp(KeyCode.X)) ||
                 (Parts.Count == 0 && Wheels.Count == 0))
                 return;
@@ -902,18 +937,42 @@ namespace Cms21UiPlus
         [HarmonyPatch(typeof(ShopListWindow), nameof(ShopListWindow.Save))]
         [HarmonyPrefix]
         [HarmonyPriority(Priority.First)]
-        private static void SavePrefix(ShopListWindow __instance)
+        private static void SavePrefix(ShopListWindow __instance,
+            out List<ShoppingListBackendEntry> __state)
         {
+            __state = null;
             if (__instance == null || __instance != activeWindow ||
-                __instance.items == null || __instance.items.Count != 0 ||
-                (Parts.Count == 0 && Wheels.Count == 0))
+                __instance.items == null || (Parts.Count == 0 && Wheels.Count == 0))
                 return;
 
-            Parts.Clear();
-            Wheels.Clear();
+            if (__instance.items.Count == 0 &&
+                (SourceOrder.Count > 0 || !ShoppingListShopFilterFeature.IsFiltering(__instance))) {
+                Parts.Clear();
+                Wheels.Clear();
+                SourceOrder.Clear();
+                RenderedRows.Clear();
+                nextOrder = 0;
+                return;
+            }
+
+            if (SourceOrder.Count == Parts.Count + Wheels.Count)
+                return;
+
+            __state = new List<ShoppingListBackendEntry>(SourceOrder);
+            RebuildSourceOrder();
+            WriteAllToWindow(__instance);
+        }
+
+        [HarmonyPatch(typeof(ShopListWindow), nameof(ShopListWindow.Save))]
+        [HarmonyPostfix]
+        private static void SavePostfix(ShopListWindow __instance,
+            List<ShoppingListBackendEntry> __state)
+        {
+            if (__state == null)
+                return;
             SourceOrder.Clear();
-            RenderedRows.Clear();
-            nextOrder = 0;
+            SourceOrder.AddRange(__state);
+            ApplyDisplayToWindow(__instance);
         }
 
         [HarmonyPatch(typeof(ShopListWindow), nameof(ShopListWindow.Show))]
@@ -970,7 +1029,7 @@ namespace Cms21UiPlus
 
             ShoppingListEntrySnapshot snapshot =
                 CaptureAddToShopListEntry(__0, __1, __2);
-            EnsureInitialized(window);
+            EnsureInitialized(window, window != activeWindow);
             ShoppingListBackendEntry entry = AddNativeEntry(snapshot);
             if (entry == null)
                 return true;

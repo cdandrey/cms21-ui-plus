@@ -75,7 +75,7 @@ namespace Cms21UiPlus
 
         public static Sprite GetRepairWrenchIconForCondition(float condition)
         {
-            if (condition < GlobalData.JunkCondition)
+            if (condition < GameplayRepairSkillBridge.GetMinimumRepairCondition())
                 return GetRedRepairWrenchIcon();
             if (condition < 0.50f)
                 return GetOrangeRepairWrenchIcon();

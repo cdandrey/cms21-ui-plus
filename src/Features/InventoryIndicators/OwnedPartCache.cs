@@ -10,11 +10,15 @@ using Il2Cpp;
 using Il2CppCMS.Containers;
 using Il2CppCMS.UI.Windows;
 using Il2CppCMS.SceneLoaders;
+using Il2CppCMS.UI.Logic;
+using Il2CppCMS.UI.Logic.Upgrades;
 #else
 using CMS;
 using CMS.Containers;
 using CMS.UI.Windows;
 using CMS.SceneLoaders;
+using CMS.UI.Logic;
+using CMS.UI.Logic.Upgrades;
 #endif
 
 namespace Cms21UiPlus
@@ -35,8 +39,8 @@ namespace Cms21UiPlus
             public int Total;
             public int Perfect;
             public int Condition50To99;
-            public int Condition15To49;
-            public int ConditionBelow15;
+            public int ConditionRepairableTo49;
+            public int ConditionBelowRepairThreshold;
 
             public int UsableCount {
                 get { return Perfect + Condition50To99; }
@@ -49,10 +53,10 @@ namespace Cms21UiPlus
                     Perfect += delta;
                 else if (condition >= MinimumCondition)
                     Condition50To99 += delta;
-                else if (condition >= GlobalData.JunkCondition)
-                    Condition15To49 += delta;
+                else if (condition >= GameplayRepairSkillBridge.GetMinimumRepairCondition())
+                    ConditionRepairableTo49 += delta;
                 else
-                    ConditionBelow15 += delta;
+                    ConditionBelowRepairThreshold += delta;
             }
 
             internal void Add(ConditionBreakdown other)
@@ -60,8 +64,8 @@ namespace Cms21UiPlus
                 Total += other.Total;
                 Perfect += other.Perfect;
                 Condition50To99 += other.Condition50To99;
-                Condition15To49 += other.Condition15To49;
-                ConditionBelow15 += other.ConditionBelow15;
+                ConditionRepairableTo49 += other.ConditionRepairableTo49;
+                ConditionBelowRepairThreshold += other.ConditionBelowRepairThreshold;
             }
         }
 
@@ -97,6 +101,7 @@ namespace Cms21UiPlus
                 new Dictionary<string, List<WheelVariantCount>>(
                     StringComparer.Ordinal);
         private static bool refreshScheduled;
+        private static float cachedRepairCondition = -1f;
 
         public static bool IsRequiredByConfiguration()
         {
@@ -154,8 +159,10 @@ namespace Cms21UiPlus
                 yield break;
 
             for (int attempt = 1; attempt <= 5; attempt++) {
-                if (Refresh())
+                if (Refresh()) {
+                    ShoppingListShopFilterFeature.RefreshStockFilters();
                     yield break;
+                }
 
                 yield return new WaitForSeconds(1f);
                 if (!GlobalState.IsGarageSceneActive)
@@ -242,6 +249,7 @@ namespace Cms21UiPlus
                 return false;
             }
 
+            cachedRepairCondition = GameplayRepairSkillBridge.GetMinimumRepairCondition();
             Counts.Clear();
             foreach (KeyValuePair<string, ConditionBreakdown> entry in refreshed)
                 Counts.Add(entry.Key, entry.Value);
@@ -257,6 +265,15 @@ namespace Cms21UiPlus
                 WheelCountsByItemID.Add(entry.Key, entry.Value);
 
             return true;
+        }
+
+        internal static void RefreshRepairConditionIfChanged()
+        {
+            if (!IsRequiredByConfiguration() || !GlobalState.IsGarageSceneActive ||
+                cachedRepairCondition < 0f ||
+                cachedRepairCondition == GameplayRepairSkillBridge.GetMinimumRepairCondition())
+                return;
+            Refresh();
         }
 
         public static int GetCount(Item item)
@@ -278,6 +295,7 @@ namespace Cms21UiPlus
 
         public static ConditionBreakdown GetConditionBreakdown(Item item)
         {
+            RefreshRepairConditionIfChanged();
             return item == null
                 ? default(ConditionBreakdown)
                 : GetConditionBreakdownByKey(Counts,
@@ -286,6 +304,7 @@ namespace Cms21UiPlus
 
         public static ConditionBreakdown GetConditionBreakdown(GroupItem group)
         {
+            RefreshRepairConditionIfChanged();
             return group == null
                 ? default(ConditionBreakdown)
                 : GetConditionBreakdownByKey(GroupCounts,
@@ -295,6 +314,7 @@ namespace Cms21UiPlus
         public static ConditionBreakdown GetConditionBreakdown(string itemID,
             int et, int profile, int size, int width)
         {
+            RefreshRepairConditionIfChanged();
             if (string.IsNullOrEmpty(itemID))
                 return default(ConditionBreakdown);
             if (!PartIdentityComparer.HasWheelParameters(itemID))
@@ -537,8 +557,8 @@ namespace Cms21UiPlus
             yield return new WaitForEndOfFrame();
             yield return new WaitForEndOfFrame();
             refreshScheduled = false;
-            if (GlobalState.IsGarageSceneActive)
-                Refresh();
+            if (GlobalState.IsGarageSceneActive && Refresh())
+                ShoppingListShopFilterFeature.RefreshStockFilters();
         }
     }
 
@@ -576,6 +596,13 @@ namespace Cms21UiPlus
             // operation so neither the old group nor intermediate state remains
             // in the cache.
             OwnedPartCache.NotifyGroupCollectionChanged();
+        }
+
+        [HarmonyPatch(typeof(UpgradeSystem), nameof(UpgradeSystem.UnlockUpgrade))]
+        [HarmonyPostfix]
+        private static void SkillUnlockPostfix()
+        {
+            OwnedPartCache.NotifyConditionChanged();
         }
 
         [HarmonyPatch(typeof(RepairPartWindow), nameof(RepairPartWindow.ProcessGameResult))]

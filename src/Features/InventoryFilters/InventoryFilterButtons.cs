@@ -1506,7 +1506,7 @@ namespace Cms21UiPlus
                 Sprite sprite = InventoryIconProvider.GetExternalIcon(
                     GameplayRepairSkillBridge.RepairSpecializationIndicatorPaths[
                         specializationIndex]);
-                AddRepairSpecializationMatrixColumn(options, index + 1,
+                AddTriStateFilterMatrixColumn(options, index + 1,
                     sprite, specializationState, bit, specializationChanged);
             }
             return options.ToArray();
@@ -1545,7 +1545,7 @@ namespace Cms21UiPlus
                 }));
         }
 
-        private static void AddRepairSpecializationMatrixColumn(
+        internal static void AddTriStateFilterMatrixColumn(
             List<QuickFilterMenuOption> options, int column, Sprite sprite,
             RepairSpecializationFilterState state, int bit, Action changed)
         {
@@ -2242,13 +2242,14 @@ namespace Cms21UiPlus
         private static string GetGarageConditionMenuLabel(
             GarageConditionFilterMode mode)
         {
+            int minimum = (int)Math.Round(GameplayRepairSkillBridge.GetMinimumRepairCondition() * 100f);
             switch (mode) {
                 case GarageConditionFilterMode.RepairThresholdToPerfect:
-                    return "15 ... 100%";
+                    return minimum + " ... 100%";
                 case GarageConditionFilterMode.Red:
-                    return "0 ... 14%";
+                    return "0 ... " + (minimum - 1) + "%";
                 case GarageConditionFilterMode.Orange:
-                    return "15 ... 49%";
+                    return minimum + " ... 49%";
                 case GarageConditionFilterMode.Yellow:
                     return "50 ... 79%";
                 case GarageConditionFilterMode.GreenRing:
@@ -2263,13 +2264,14 @@ namespace Cms21UiPlus
         private static string GetJunkyardConditionMenuLabel(
             JunkyardConditionFilterMode mode)
         {
+            int minimum = (int)Math.Round(GameplayRepairSkillBridge.GetMinimumRepairCondition() * 100f);
             switch (mode) {
                 case JunkyardConditionFilterMode.RepairThresholdToPerfect:
-                    return "15 ... 100%";
+                    return minimum + " ... 100%";
                 case JunkyardConditionFilterMode.Red:
-                    return "0 ... 14%";
+                    return "0 ... " + (minimum - 1) + "%";
                 case JunkyardConditionFilterMode.Orange:
-                    return "15 ... 49%";
+                    return minimum + " ... 49%";
                 case JunkyardConditionFilterMode.Yellow:
                     return "50 ... 79%";
                 case JunkyardConditionFilterMode.Green:

@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.Events;
 using UnityEngine.UI;
 
 #if NET6_0_OR_GREATER
@@ -35,16 +33,10 @@ namespace Cms21UiPlus
         private const string ResetHintId = "Hint_ShoppingListShopFilters";
         private const string SelectFilterHintId =
             "Hint_ShoppingListSelectShopFilter";
-        private const string DoubleClickFilterHintId =
-            "Hint_ShoppingListDoubleClickShopFilter";
         private const string FilterIconDirectory =
             @"Mods\CMS21UIPlus\ShoppingListIndicators\";
-        private const float ButtonWidth = 24f;
-        private const float ButtonHeight = 18f;
-        private const float ButtonSpacing = 4f;
-        private const float HeaderHorizontalMargin = 10f;
-        private const float FallbackX = 391f;
-        private const float FallbackY = 28.6f;
+        private const float ButtonSize = 20f;
+        private const float ButtonSpacing = 28f;
 
         private static readonly Color32 EnabledColor =
             new Color32(255, 255, 255, 255);
@@ -64,10 +56,27 @@ namespace Cms21UiPlus
             ShopType.Community,
             ShopType.Addons,
         };
-        private static readonly bool[] FilterEnabled =
-            new bool[FilterOrder.Length];
-        private static readonly Image[] FilterImages =
-            new Image[FilterOrder.Length];
+        private enum FilterKind
+        {
+            Repairability,
+            Quality,
+            Tuning,
+            Owned,
+            Shop,
+        }
+
+        private static readonly FilterKind[] ButtonOrder = {
+            FilterKind.Repairability, FilterKind.Quality,
+            FilterKind.Tuning, FilterKind.Owned, FilterKind.Shop,
+        };
+        private static readonly Dictionary<FilterKind, Image> Buttons =
+            new Dictionary<FilterKind, Image>();
+        private static readonly RepairSpecializationFilterState Specializations =
+            new RepairSpecializationFilterState();
+        private static readonly RepairSpecializationFilterState ShopFilters =
+            new RepairSpecializationFilterState();
+        private static PartFilterCriteria criteria = new PartFilterCriteria();
+        private static Sprite shopIcon;
         private static readonly Sprite[] FilterSprites =
             new Sprite[FilterOrder.Length];
         private static readonly Dictionary<string, ShopType> ShopNameToType =
@@ -81,15 +90,6 @@ namespace Cms21UiPlus
 
         private static ShopListWindow activeWindow;
         private static GameObject filterRoot;
-        private static NativeUiFactory.FooterHintHandle resetHint;
-        private static NativeUiFactory.FooterHintHandle selectFilterHint;
-        private static NativeUiFactory.FooterHintHandle doubleClickFilterHint;
-        private static readonly bool[] DoubleClickStartState =
-            new bool[FilterOrder.Length];
-        private const float DoubleClickDelay = 0.35f;
-        private static int doubleClickButtonId;
-        private static float doubleClickFirstClickTime;
-        private static bool doubleClickStartStateValid;
         private static bool shopNamesInitialized;
 
         private static bool IsEnabled {
@@ -155,7 +155,7 @@ namespace Cms21UiPlus
                 __instance != activeWindow || !IsAltPressed())
                 return;
 
-            ToggleAllFilters(__instance);
+            ResetFilters(__instance);
         }
 
         internal static int GetVisibleItemCount(ShopListWindow window)
@@ -170,7 +170,7 @@ namespace Cms21UiPlus
         internal static bool IsFiltering(ShopListWindow window)
         {
             return IsEnabled && window != null &&
-                window == activeWindow && HasDisabledFilters();
+                window == activeWindow && HasActiveFilters();
         }
 
         internal static bool RefreshFromBackend(ShopListWindow window)
@@ -187,7 +187,11 @@ namespace Cms21UiPlus
             if (window == null || window.uiDescription == null)
                 return;
 
-            selectFilterHint = WindowFooterHintController.RequestNativeHint(
+            const int FilterHintRow = 1;
+            const int SelectFilterHintOrder = 2;
+            const int ResetFilterHintOrder = 4;
+
+            WindowFooterHintController.RequestNativeHint(
                 new WindowFooterHintController.NativeHintRequest {
                     WindowId = FooterWindowId,
                     WindowRoot = window.transform,
@@ -197,32 +201,14 @@ namespace Cms21UiPlus
                     Text = ModLocalization.Get("LOC_SetFilterAction"),
                     Action = null,
                     OnlyHandleMouseClickInput = true,
-                    Row = 1,
+                    Row = FilterHintRow,
                     AllowAutomaticRowWrap = false,
                     ExtendFooterBackground = true,
-                    Order = 2,
+                    Order = SelectFilterHintOrder,
                     Profile = WindowFooterHintController
                         .NativeFooterProfile.Automatic,
                 });
-            doubleClickFilterHint = WindowFooterHintController.RequestNativeHint(
-                new WindowFooterHintController.NativeHintRequest {
-                    WindowId = FooterWindowId,
-                    WindowRoot = window.transform,
-                    HintRoot = window.uiDescription.transform,
-                    HintId = DoubleClickFilterHintId,
-                    Keys = new string[] { "MouseLeft" },
-                    Text = ModLocalization.Get("LOC_OnlyThisFilterAction"),
-                    HoldSuffixText = ModLocalization.Get("LOC_DoubleClickAction"),
-                    Action = null,
-                    OnlyHandleMouseClickInput = true,
-                    Row = 1,
-                    AllowAutomaticRowWrap = false,
-                    ExtendFooterBackground = true,
-                    Order = 3,
-                    Profile = WindowFooterHintController
-                        .NativeFooterProfile.Automatic,
-                });
-            resetHint = WindowFooterHintController.RequestNativeHint(
+            WindowFooterHintController.RequestNativeHint(
                 new WindowFooterHintController.NativeHintRequest {
                     WindowId = FooterWindowId,
                     WindowRoot = window.transform,
@@ -232,13 +218,13 @@ namespace Cms21UiPlus
                     Text = ModLocalization.Get("LOC_ResetFiltersAction"),
                     Action = new Action(delegate {
                         if (activeWindow != null)
-                            ToggleAllFilters(activeWindow);
+                            ResetFilters(activeWindow);
                     }),
                     OnlyHandleMouseClickInput = true,
-                    Row = 1,
+                    Row = FilterHintRow,
                     AllowAutomaticRowWrap = false,
                     ExtendFooterBackground = true,
-                    Order = 4,
+                    Order = ResetFilterHintOrder,
                     Profile = WindowFooterHintController
                         .NativeFooterProfile.Automatic,
                 });
@@ -249,32 +235,28 @@ namespace Cms21UiPlus
             WindowFooterHintController.RemoveHint(
                 FooterWindowId, SelectFilterHintId);
             WindowFooterHintController.RemoveHint(
-                FooterWindowId, DoubleClickFilterHintId);
-            WindowFooterHintController.RemoveHint(
                 FooterWindowId, ResetHintId);
-            selectFilterHint = null;
-            doubleClickFilterHint = null;
-            resetHint = null;
         }
 
         private static void ResetFilterState(ShopListWindow window)
         {
+            criteria = new PartFilterCriteria();
+            Specializations.Reset();
+            ShopFilters.Reset();
             bool filterCurrentShop = Main.SettingsEntry != null &&
                 Main.SettingsEntry.Value.filterShoppingListByCurrentShopOnOpen &&
                 window != null && window.isShopActive && window.canSearchInShop &&
                 window.shopWindow != null &&
                 window.shopWindow.gameObject != null &&
                 window.shopWindow.gameObject.activeInHierarchy;
-            SetAllFilters(!filterCurrentShop);
             if (!filterCurrentShop)
                 return;
 
             int filterIndex = GetFilterIndex(
                 window.shopWindow.currentShopType);
             if (filterIndex >= 0)
-                FilterEnabled[filterIndex] = true;
-            else
-                SetAllFilters(true);
+                ShopFilters.SetMode(1 << filterIndex,
+                    RepairSpecializationQuickFilterMode.RequiredOnly);
         }
 
         private static void CreateFilterUi(ShopListWindow window)
@@ -298,34 +280,88 @@ namespace Cms21UiPlus
 
             RectTransform rootRect =
                 filterRoot.GetComponent<RectTransform>();
-            float totalWidth = FilterOrder.Length * ButtonWidth +
-                (FilterOrder.Length - 1) * ButtonSpacing;
+            float totalWidth = ButtonSize +
+                (ButtonOrder.Length - 1) * ButtonSpacing;
             rootRect.anchorMin = new Vector2(0.5f, 0.5f);
             rootRect.anchorMax = new Vector2(0.5f, 0.5f);
             rootRect.pivot = new Vector2(1f, 0.5f);
             rootRect.anchoredPosition = new Vector2(
                 GetHeaderRightX(window), GetHeaderY(window));
-            rootRect.sizeDelta = new Vector2(totalWidth, ButtonHeight);
+            rootRect.sizeDelta = new Vector2(totalWidth, ButtonSize);
             rootRect.localScale = Vector3.one;
 
             Transform sourceGrid = FindNativeShopGrid(window);
-            for (int i = 0; i < FilterOrder.Length; i++)
-                FilterImages[i] = CreateFilterButton(rootRect,
-                    sourceGrid, FilterOrder[i], i);
+            if (shopIcon == null)
+                shopIcon = GetShopMenuIcon();
+            for (int i = 0; i < ButtonOrder.Length; i++) {
+                FilterKind kind = ButtonOrder[i];
+                QuickFilterMenuOption[] options = CreateMenu(window, kind, sourceGrid);
+                Sprite sprite = kind == FilterKind.Shop ? shopIcon : options[0].Sprite;
+                Buttons[kind] = CreateFilterButton(rootRect, kind, i, sprite, options);
+            }
 
-            UpdateButtonVisuals();
+            UpdateMatrixButtonVisuals();
             filterRoot.SetActive(true);
         }
 
-        private static Image CreateFilterButton(RectTransform parent,
-            Transform sourceGrid, ShopType shopType, int buttonIndex)
+        private static QuickFilterMenuOption[] CreateMenu(ShopListWindow window,
+            FilterKind kind, Transform sourceGrid)
         {
-            Sprite sprite = GetFilterSprite(sourceGrid, shopType,
-                buttonIndex);
-            if (sprite == null)
-                return null;
+            switch (kind) {
+                case FilterKind.Repairability:
+                    return InventoryFilterManager.CreateRepairabilityQuickFilterMenu(
+                        mode => {
+                            if (window != activeWindow)
+                                return;
+                            criteria.RepairabilityMode = mode;
+                            MatrixChanged(window);
+                        },
+                        () => criteria.RepairabilityMode, Specializations,
+                        () => MatrixChanged(window));
+                case FilterKind.Quality:
+                    return InventoryFilterManager.CreateQualityQuickFilterMenu(
+                        mode => {
+                            if (window != activeWindow)
+                                return;
+                            criteria.QualityMode = mode;
+                            ApplyFilters(window);
+                        });
+                case FilterKind.Tuning:
+                    return InventoryFilterManager.CreateTuningQuickFilterMenu(
+                        mode => {
+                            if (window != activeWindow)
+                                return;
+                            criteria.TuningMode = mode;
+                            ApplyFilters(window);
+                        },
+                        InventoryIconProvider.GetNativeTuningIcon(window.transform.root));
+                case FilterKind.Owned:
+                    return InventoryFilterManager.CreateOwnedQuickFilterMenu(
+                        mode => {
+                            if (window != activeWindow)
+                                return;
+                            criteria.OwnedMode = mode;
+                            ApplyFilters(window);
+                        });
+                default:
+                    var options = new List<QuickFilterMenuOption>();
+                    for (int column = 0; column < FilterOrder.Length; column++) {
+                        int bit = 1 << column;
+                        Sprite sprite = GetFilterSprite(sourceGrid,
+                            FilterOrder[column], column);
+                        InventoryFilterManager.AddTriStateFilterMatrixColumn(
+                            options, column, sprite, ShopFilters, bit,
+                            () => MatrixChanged(window));
+                    }
+                    return options.ToArray();
+            }
+        }
 
-            string name = "ShopFilter_" + shopType;
+        private static Image CreateFilterButton(RectTransform parent,
+            FilterKind kind, int buttonIndex, Sprite sprite,
+            QuickFilterMenuOption[] options)
+        {
+            string name = "ShoppingListFilter_" + kind;
 #if NET6_0_OR_GREATER
             GameObject buttonObject = new GameObject(name,
                 typeof(RectTransform));
@@ -344,11 +380,12 @@ namespace Cms21UiPlus
             rect.anchorMax = new Vector2(0f, 0.5f);
             rect.pivot = new Vector2(0f, 0.5f);
             rect.anchoredPosition = new Vector2(
-                buttonIndex * (ButtonWidth + ButtonSpacing), 0f);
-            rect.sizeDelta = new Vector2(ButtonWidth, ButtonHeight);
+                buttonIndex * ButtonSpacing, 0f);
+            rect.sizeDelta = new Vector2(ButtonSize, ButtonSize);
 
             Image image = buttonObject.AddComponent<Image>();
             image.sprite = sprite;
+            image.color = DisabledColor;
             image.preserveAspect = true;
             image.raycastTarget = true;
 
@@ -358,81 +395,22 @@ namespace Cms21UiPlus
             Navigation navigation = button.navigation;
             navigation.mode = Navigation.Mode.None;
             button.navigation = navigation;
-
-            int capturedIndex = buttonIndex;
-            Action clickAction = delegate () {
-                ToggleFilter(capturedIndex);
-            };
-            UnityAction unityAction =
-                DelegateSupport.ConvertDelegate<UnityAction>(clickAction);
-            button.onClick.AddListener(unityAction);
+            InventoryFilterManager.RegisterQuickFilterMenu(button, options);
             buttonObject.SetActive(true);
             return image;
         }
 
-        internal static bool TryHandleFilterButtonPointerClick(Button button,
-            PointerEventData eventData)
+        private static Sprite GetShopMenuIcon()
         {
-            if (button == null || eventData == null ||
-                eventData.button != PointerEventData.InputButton.Left ||
-                filterRoot == null ||
-                !button.transform.IsChildOf(filterRoot.transform))
-                return false;
-
-            int filterIndex = -1;
-            for (int i = 0; i < FilterImages.Length; i++) {
-                Image image = FilterImages[i];
-                if (image != null && image.gameObject == button.gameObject) {
-                    filterIndex = i;
-                    break;
-                }
-            }
-            if (filterIndex < 0)
-                return false;
-
-            int buttonId = button.GetInstanceID();
-            float now = Time.realtimeSinceStartup;
-            bool isDoubleClick = doubleClickStartStateValid &&
-                doubleClickButtonId == buttonId &&
-                now - doubleClickFirstClickTime <= DoubleClickDelay;
-            if (!isDoubleClick) {
-                for (int i = 0; i < FilterEnabled.Length; i++)
-                    DoubleClickStartState[i] = FilterEnabled[i];
-                doubleClickButtonId = buttonId;
-                doubleClickFirstClickTime = now;
-                doubleClickStartStateValid = true;
-                return false;
-            }
-
-            bool[] source = DoubleClickStartState;
-
-            bool targetEnabled = source[filterIndex];
-            int enabledCount = 0;
-            for (int i = 0; i < source.Length; i++) {
-                if (source[i])
-                    enabledCount++;
-            }
-
-            if (targetEnabled && enabledCount == 1) {
-                SetAllFilters(true);
-                FilterEnabled[filterIndex] = false;
-            } else {
-                SetAllFilters(false);
-                FilterEnabled[filterIndex] = true;
-            }
-
-            doubleClickButtonId = 0;
-            doubleClickFirstClickTime = 0f;
-            doubleClickStartStateValid = false;
-            if (activeWindow != null)
-                ApplyFilters(activeWindow);
-            UpdateButtonVisuals();
-            eventData.Use();
-            return true;
+            UnityEngine.Object resource = Resources.Load(
+                "Sprites/PieMenu/tablet", Il2CppType.Of<Sprite>());
+            return resource != null ? resource.TryCast<Sprite>() : null;
         }
 
         private static float GetHeaderRightX(ShopListWindow window)
         {
+            const float HeaderHorizontalMargin = 10f;
+            const float FallbackX = 391f;
             if (window != null) {
                 Transform background = window.transform.Find("BG");
                 RectTransform backgroundRect = background != null
@@ -446,6 +424,7 @@ namespace Cms21UiPlus
 
         private static float GetHeaderY(ShopListWindow window)
         {
+            const float FallbackY = 28.6f;
             if (window != null) {
                 Transform label = window.transform.Find("MainLabel");
                 RectTransform labelRect = label != null
@@ -556,74 +535,53 @@ namespace Cms21UiPlus
                 Input.GetKeyDown(KeyCode.RightAlt);
         }
 
-        private static void ToggleAllFilters(ShopListWindow window)
+        private static void ResetFilters(ShopListWindow window)
         {
-            try {
-                SetAllFilters(!AreAllFiltersEnabled());
-                ApplyFilters(window);
-                UpdateButtonVisuals();
-            } catch (Exception exception) {
-                ModLogger.Log(
-                    "[ShoppingList] Failed to toggle all shop filters." +
-                    Environment.NewLine + exception,
-                    Types.LoggingLevels.Warning);
-            }
-        }
-
-        private static void SetAllFilters(bool enabled)
-        {
-            for (int i = 0; i < FilterEnabled.Length; i++)
-                FilterEnabled[i] = enabled;
-        }
-
-        private static bool AreAllFiltersEnabled()
-        {
-            for (int i = 0; i < FilterEnabled.Length; i++) {
-                if (!FilterEnabled[i])
-                    return false;
-            }
-            return true;
-        }
-
-        private static void ToggleFilter(int filterIndex)
-        {
-            ShopListWindow window = activeWindow;
-            if (!IsEnabled || window == null || window.items == null ||
-                filterIndex < 0 || filterIndex >= FilterEnabled.Length)
+            if (window == null || window != activeWindow)
                 return;
-
-            try {
-                FilterEnabled[filterIndex] = !FilterEnabled[filterIndex];
-                ApplyFilters(window);
-                UpdateButtonVisuals();
-            } catch (Exception exception) {
-                ModLogger.Log(
-                    "[ShoppingList] Failed to apply shop filter." +
-                    Environment.NewLine + exception,
-                    Types.LoggingLevels.Warning);
-            }
+            criteria = new PartFilterCriteria();
+            Specializations.Reset();
+            ShopFilters.Reset();
+            CreateFilterUi(window);
+            ApplyFilters(window);
         }
 
-        private static void UpdateButtonVisuals()
+        private static void MatrixChanged(ShopListWindow window)
         {
-            for (int i = 0; i < FilterImages.Length; i++) {
-                Image image = FilterImages[i];
-                if (image != null)
-                    image.color = FilterEnabled[i]
-                        ? EnabledColor : DisabledColor;
+            if (window != activeWindow)
+                return;
+            criteria.RequiredRepairSpecializationMask = Specializations.RequiredMask;
+            criteria.ExcludedRepairSpecializationMask = Specializations.ExcludedMask;
+            UpdateMatrixButtonVisuals();
+            ApplyFilters(window);
+        }
+
+        private static void UpdateMatrixButtonVisuals()
+        {
+            Image image;
+            if (Buttons.TryGetValue(FilterKind.Repairability, out image)) {
+                image.sprite = criteria.RepairabilityMode == RepairabilityQuickFilterMode.NonRepairableOnly
+                    ? InventoryIconProvider.GetRedRepairWrenchIcon()
+                    : InventoryIconProvider.GetWhiteRepairWrenchIcon();
+                image.color = criteria.UsesRepairabilityFilter || Specializations.HasAny
+                    ? EnabledColor : DisabledColor;
             }
+            if (Buttons.TryGetValue(FilterKind.Shop, out image))
+                image.color = ShopFilters.HasAny ? EnabledColor : DisabledColor;
         }
 
         private static void DestroyFilterUi()
         {
-            if (filterRoot != null)
+            foreach (Image image in Buttons.Values) {
+                if (image != null)
+                    InventoryFilterManager.UnregisterQuickFilterMenu(image.GetComponent<Button>());
+            }
+            Buttons.Clear();
+            if (filterRoot != null) {
+                filterRoot.SetActive(false);
                 UnityEngine.Object.Destroy(filterRoot);
+            }
             filterRoot = null;
-            doubleClickButtonId = 0;
-            doubleClickFirstClickTime = 0f;
-            doubleClickStartStateValid = false;
-            for (int i = 0; i < FilterImages.Length; i++)
-                FilterImages[i] = null;
         }
 
         private static void ApplyFilters(ShopListWindow window)
@@ -634,36 +592,129 @@ namespace Cms21UiPlus
             ShoppingListBackend.RebuildSourceOrder();
             List<ShoppingListBackendEntry> source =
                 ShoppingListBackend.GetSourceEntriesSnapshot();
+            Dictionary<string, List<Item>> matchingStock =
+                criteria.UsesQualityFilter ? CollectMatchingStock() : null;
             List<ShoppingListBackendEntry> filtered =
                 new List<ShoppingListBackendEntry>(source.Count);
-            for (int i = 0; i < source.Count; i++) {
-                ShoppingListBackendEntry entry = source[i];
-                if (entry != null && IsEntryVisible(entry.Data))
+            foreach (ShoppingListBackendEntry entry in source) {
+                if (entry != null && IsEntryVisible(entry.Data, matchingStock))
                     filtered.Add(entry);
             }
             ShoppingListBackend.SetFilteredDisplay(filtered);
         }
 
-        private static bool HasDisabledFilters()
+        internal static void RefreshStockFilters()
         {
-            for (int i = 0; i < FilterEnabled.Length; i++) {
-                if (!FilterEnabled[i])
+            if (IsEnabled && activeWindow != null &&
+                (criteria.UsesOwnedFilter || criteria.UsesQualityFilter))
+                ApplyFilters(activeWindow);
+        }
+
+        private static bool HasActiveFilters()
+        {
+            return criteria.HasAnyFilter || ShopFilters.HasAny;
+        }
+
+        private static bool IsEntryVisible(ShopListItemData data,
+            Dictionary<string, List<Item>> matchingStock)
+        {
+            if (data == null || string.IsNullOrEmpty(data.ID))
+                return false;
+
+            if (criteria.UsesRepairabilityFilter &&
+                PartRepairabilityRules.IsRepairable(data.ID) !=
+                    (criteria.RepairabilityMode == RepairabilityQuickFilterMode.RepairGroupOnly))
+                return false;
+            if (criteria.UsesRepairSpecializationFilter) {
+                int mask = GameplayRepairSkillBridge.GetRepairSpecializationMask(data.ID);
+                if ((mask & Specializations.RequiredMask) != Specializations.RequiredMask ||
+                    (mask & Specializations.ExcludedMask) != 0)
+                    return false;
+            }
+            if (criteria.UsesTuningFilter && PartFilterRules.IsTuned(data.ID) !=
+                (criteria.TuningMode == TuningQuickFilterMode.TunedOnly))
+                return false;
+            if (ShopFilters.HasAny) {
+                int mask;
+                TryGetShopMask(data, out mask);
+                if ((mask & ShopFilters.ExcludedMask) != 0 ||
+                    (ShopFilters.RequiredMask != 0 && (mask & ShopFilters.RequiredMask) == 0))
+                    return false;
+            }
+
+            ShopListItemDataEx additional = data.AdditionalData;
+            int et = additional != null ? additional.ET : 0;
+            int profile = additional != null ? additional.Profile : 0;
+            int size = additional != null ? additional.Size : 0;
+            int width = additional != null ? additional.Width : 0;
+            if (criteria.UsesQualityFilter)
+                return criteria.OwnedMode != OwnedQuickFilterMode.Missing &&
+                    HasMatchingStock(data.ID, et, profile, size, width, matchingStock);
+            if (!criteria.UsesOwnedFilter)
+                return true;
+
+            bool owned = OwnedPartCache.GetConditionBreakdown(
+                data.ID, et, profile, size, width).Total > 0;
+            return owned == (criteria.OwnedMode == OwnedQuickFilterMode.Owned);
+        }
+
+        private static bool HasMatchingStock(string id, int et, int profile,
+            int size, int width, Dictionary<string, List<Item>> matchingStock)
+        {
+            List<Item> items;
+            if (!matchingStock.TryGetValue(id, out items))
+                return false;
+            if (!PartIdentityComparer.HasWheelParameters(id))
+                return items.Count > 0;
+            foreach (Item item in items) {
+                if (PartIdentityComparer.MatchesPurchase(item.ID,
+                        item.WheelData.ET, item.WheelData.Profile,
+                        item.WheelData.Size, item.WheelData.Width,
+                        id, et, profile, size, width, false))
                     return true;
             }
             return false;
         }
 
-        private static bool IsEntryVisible(ShopListItemData data)
+        private static Dictionary<string, List<Item>> CollectMatchingStock()
         {
-            int shopMask;
-            if (!TryGetShopMask(data, out shopMask))
-                return true;
-
-            for (int i = 0; i < FilterOrder.Length; i++) {
-                if ((shopMask & (1 << i)) != 0 && FilterEnabled[i])
-                    return true;
+            var result = new Dictionary<string, List<Item>>(StringComparer.Ordinal);
+            var stockCriteria = new PartFilterCriteria {
+                QualityMode = criteria.QualityMode,
+            };
+            Inventory inventory = Singleton<Inventory>.Instance;
+            if (inventory != null && inventory.items != null) {
+                foreach (Item item in inventory.items)
+                    AddMatchingStock(result, item, stockCriteria);
             }
-            return false;
+            Warehouse warehouse = GlobalState.GameManager != null
+                ? GlobalState.GameManager.Warehouse : null;
+            if (warehouse == null || warehouse.warehouseList == null)
+                return result;
+            var warehouses = warehouse.warehouseList;
+            int count = Math.Min(Warehouse.amountOfUnlockedWarehouses, warehouses.Count);
+            for (int index = 0; index < count; index++) {
+                var items = warehouses[index];
+                if (items == null)
+                    continue;
+                foreach (Item item in items)
+                    AddMatchingStock(result, item, stockCriteria);
+            }
+            return result;
+        }
+
+        private static void AddMatchingStock(Dictionary<string, List<Item>> result,
+            Item item, PartFilterCriteria stockCriteria)
+        {
+            if (item == null || string.IsNullOrEmpty(item.ID) ||
+                !PartFilterRules.Matches(item, stockCriteria))
+                return;
+            List<Item> items;
+            if (!result.TryGetValue(item.ID, out items)) {
+                items = new List<Item>();
+                result.Add(item.ID, items);
+            }
+            items.Add(item);
         }
 
         private static int GetFilterIndex(ShopType shopType)

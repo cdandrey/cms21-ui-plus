@@ -236,9 +236,6 @@ namespace Cms21UiPlus
             if (InventoryFilterManager.TryHandleQuickFilterButtonPointerClick(
                     __instance, __0))
                 return false;
-            if (ShoppingListShopFilterFeature.TryHandleFilterButtonPointerClick(
-                    __instance, __0))
-                return false;
 
             if (__0 == null ||
                 __0.button != PointerEventData.InputButton.Right)

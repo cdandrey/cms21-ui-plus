@@ -136,7 +136,6 @@ namespace Cms21UiPlus
 
     public static class PartFilterRules
     {
-        private const float RepairConditionStart = 0.15f;
         private const float YellowConditionStart = 0.50f;
         private const float GreenConditionStart = 0.80f;
         private const float PerfectConditionStart = 1.00f;
@@ -286,12 +285,17 @@ namespace Cms21UiPlus
 
         internal static bool IsTuned(Item item)
         {
-            if (item == null || string.IsNullOrEmpty(item.ID))
+            return item != null && IsTuned(item.ID);
+        }
+
+        internal static bool IsTuned(string itemID)
+        {
+            if (string.IsNullOrEmpty(itemID))
                 return false;
-            if (item.ID.StartsWith("t_", StringComparison.OrdinalIgnoreCase))
+            if (itemID.StartsWith("t_", StringComparison.OrdinalIgnoreCase))
                 return true;
 
-            switch (item.ID) {
+            switch (itemID) {
                 case "tarczaWentylowana_2":
                 case "tarczaWentylowana_2B":
                 case "tarczaWentylowana_3":
@@ -302,10 +306,10 @@ namespace Cms21UiPlus
                     return true;
             }
             GameInventory catalog = Singleton<GameInventory>.Instance;
-            if (catalog == null)
+            if (catalog == null || !catalog.ExistsInPartProperty(itemID))
                 return false;
-            var tuning = catalog.GetTuningProperty(item.ID);
-            var property = catalog.GetItemProperty(item.ID);
+            var tuning = catalog.GetTuningProperty(itemID);
+            var property = catalog.GetItemProperty(itemID);
             return (tuning != null && tuning.Power > 0f) ||
                 (property != null && property.TuningValue > 0f);
         }
@@ -313,13 +317,14 @@ namespace Cms21UiPlus
         private static bool MatchesCondition(float condition,
             PartFilterCriteria criteria)
         {
+            float repairConditionStart = GameplayRepairSkillBridge.GetMinimumRepairCondition();
             if (criteria.Context == PartFilterContext.Junkyard ||
                 criteria.UseJunkyardConditionModes) {
                 switch (criteria.JunkyardConditionMode) {
                     case JunkyardConditionFilterMode.RepairThresholdToPerfect:
-                        return condition >= RepairConditionStart;
+                        return condition >= repairConditionStart;
                     case JunkyardConditionFilterMode.Orange:
-                        return condition >= RepairConditionStart &&
+                        return condition >= repairConditionStart &&
                             condition < YellowConditionStart;
                     case JunkyardConditionFilterMode.Yellow:
                         return condition >= YellowConditionStart &&
@@ -330,7 +335,7 @@ namespace Cms21UiPlus
                     case JunkyardConditionFilterMode.Perfect:
                         return condition >= PerfectConditionStart;
                     case JunkyardConditionFilterMode.Red:
-                        return condition < RepairConditionStart;
+                        return condition < repairConditionStart;
                     default:
                         return true;
                 }
@@ -338,11 +343,11 @@ namespace Cms21UiPlus
 
             switch (criteria.GarageConditionMode) {
                 case GarageConditionFilterMode.RepairThresholdToPerfect:
-                    return condition >= RepairConditionStart;
+                    return condition >= repairConditionStart;
                 case GarageConditionFilterMode.Red:
-                    return condition < RepairConditionStart;
+                    return condition < repairConditionStart;
                 case GarageConditionFilterMode.Orange:
-                    return condition >= RepairConditionStart &&
+                    return condition >= repairConditionStart &&
                         condition < YellowConditionStart;
                 case GarageConditionFilterMode.Yellow:
                     return condition >= YellowConditionStart &&

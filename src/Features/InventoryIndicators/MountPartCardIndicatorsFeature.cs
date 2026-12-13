@@ -27,8 +27,8 @@ namespace Cms21UiPlus
         private const string TotalCountColor = "FFFFFF";
         private const string PerfectCountColor = "66FF33";
         private const string Condition50To99Color = "FFFF00";
-        private const string Condition15To49Color = "FF9900";
-        private const string ConditionBelow15Color = "FF0000";
+        private const string ConditionRepairableTo49Color = "FF9900";
+        private const string ConditionBelowRepairThresholdColor = "FF0000";
 
         private static bool IsEnabled {
             get {
@@ -327,10 +327,10 @@ namespace Cms21UiPlus
             AppendCountLine(text, breakdown.Perfect, PerfectCountColor);
             AppendCountLine(text, breakdown.Condition50To99,
                 Condition50To99Color);
-            AppendCountLine(text, breakdown.Condition15To49,
-                Condition15To49Color);
-            AppendCountLine(text, breakdown.ConditionBelow15,
-                ConditionBelow15Color);
+            AppendCountLine(text, breakdown.ConditionRepairableTo49,
+                ConditionRepairableTo49Color);
+            AppendCountLine(text, breakdown.ConditionBelowRepairThreshold,
+                ConditionBelowRepairThresholdColor);
             return text.ToString();
         }
 

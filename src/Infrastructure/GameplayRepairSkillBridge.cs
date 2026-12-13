@@ -1,6 +1,12 @@
 using System;
 using System.Reflection;
 
+#if NET6_0_OR_GREATER
+using Il2Cpp;
+#else
+using CMS;
+#endif
+
 namespace Cms21UiPlus
 {
     internal static class GameplayRepairSkillBridge
@@ -34,6 +40,22 @@ namespace Cms21UiPlus
         };
 
         private static readonly Type RulesType = ResolveRulesType();
+        private static readonly Func<float> MinimumRepairConditionResolver =
+            ResolveMinimumRepairConditionResolver();
+
+        internal static float GetMinimumRepairCondition()
+        {
+            return MinimumRepairConditionResolver != null
+                ? MinimumRepairConditionResolver() : GlobalData.JunkCondition;
+        }
+
+        private static Func<float> ResolveMinimumRepairConditionResolver()
+        {
+            MethodInfo method = ResolveMethod("GetMinimumRepairCondition", typeof(float));
+            return method != null
+                ? (Func<float>)Delegate.CreateDelegate(typeof(Func<float>), method)
+                : null;
+        }
         private static readonly TryGetRepairDisplayDataDelegate
             RepairDisplayDataResolver = ResolveRepairDisplayDataResolver();
         private static readonly GetRepairRequirementsMaskDelegate

@@ -45,8 +45,6 @@ namespace Cms21UiPlus
             ModLogger.Log(startMessage, Types.LoggingLevels.NormalClean);
 
             GlobalState.GameManager = Singleton<GameManager>.Instance;
-            GlobalState.IsMenuSceneActive =
-                UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Menu";
             LoadSettings();
             LoadProfileMemory();
             KeyBindingsConfig.Load(GlobalConfig.cfgKeyBindings);
@@ -64,8 +62,6 @@ namespace Cms21UiPlus
         public override void OnSceneWasUnloaded(int buildIndex, string sceneName)
         {
             StartupPromptAutoContinueFeature.OnSceneUnloaded(sceneName);
-            if (sceneName == "Menu")
-                GlobalState.IsMenuSceneActive = false;
             TakenItemsPresentationFeature.OnSceneUnloaded(sceneName);
 
             bool garageStillLoaded = UnityEngine.SceneManagement.SceneManager
@@ -87,8 +83,6 @@ namespace Cms21UiPlus
             WheelBalancerInventoryFilterFeature.ResetAll();
             BrakeLatheInventoryFilterFeature.ResetAll();
             ParkingSortingFeature.Reset();
-            if (sceneName == "Menu")
-                ModSettingsMenuFeature.ResetAll();
             GaragePauseExitFeature.OnGarageSceneUnloaded();
             BodyPartMarkingFeature.OnGarageSceneUnloaded();
         }
@@ -114,7 +108,6 @@ namespace Cms21UiPlus
             }
 
             if (sceneName == "Menu") {
-                GlobalState.IsMenuSceneActive = true;
                 GlobalState.GameManager = Singleton<GameManager>.Instance;
             }
         }
@@ -124,9 +117,6 @@ namespace Cms21UiPlus
             if (!initialized)
                 return;
             QuickMountModeSwitchFeature.Update();
-            if (GlobalState.IsMenuSceneActive &&
-                ModSettingsMenuFeature.RequiresUpdate)
-                ModSettingsMenuFeature.Update();
         }
 
         public static void MarkProfileMemoryDirty()

@@ -147,25 +147,8 @@ namespace Cms21UiPlus
             public int Row;
         }
 
-        private sealed class StyledEntry
-        {
-            public string Id;
-            public int Order;
-            public NativeUiFactory.FooterHintHandle Hint;
-        }
-
-        private sealed class StyledState
-        {
-            public RectTransform Parent;
-            public float UsedWidth;
-            public readonly List<StyledEntry> Entries =
-                new List<StyledEntry>();
-        }
-
         private static readonly Dictionary<string, WindowState> Windows =
             new Dictionary<string, WindowState>(StringComparer.Ordinal);
-        private static readonly Dictionary<string, StyledState> StyledRows =
-            new Dictionary<string, StyledState>(StringComparer.Ordinal);
         private static bool renderAuditSubscribed;
         private static bool renderAuditPass;
         private static bool creatingManagedHint;
@@ -192,70 +175,6 @@ namespace Cms21UiPlus
             }
             Canvas.remove_willRenderCanvases(RenderAuditHandler);
             renderAuditSubscribed = false;
-        }
-
-        internal static NativeUiFactory.FooterHintHandle RequestStyledHint(
-            string windowId, RectTransform parent, string hintId,
-            string[] keys, string text, Action action, int order)
-        {
-            if (string.IsNullOrEmpty(windowId) || parent == null ||
-                string.IsNullOrEmpty(hintId))
-                return null;
-            StyledState state;
-            if (!StyledRows.TryGetValue(windowId, out state) ||
-                state.Parent != parent) {
-                ClearStyledWindow(windowId);
-                state = new StyledState { Parent = parent };
-                StyledRows[windowId] = state;
-            }
-            StyledEntry entry = null;
-            bool layoutChanged = false;
-            for (int i = 0; i < state.Entries.Count; i++) {
-                if (state.Entries[i].Id == hintId) {
-                    entry = state.Entries[i];
-                    break;
-                }
-            }
-            if (entry == null) {
-                NativeUiFactory.FooterHintHandle hint =
-                    NativeUiFactory.CreateFooterHint(parent, keys, text,
-                        action);
-                if (hint == null)
-                    return null;
-                entry = new StyledEntry {
-                    Id = hintId,
-                    Hint = hint,
-                };
-                state.Entries.Add(entry);
-                layoutChanged = true;
-            } else {
-                layoutChanged = !string.Equals(entry.Hint.Text, text,
-                    StringComparison.Ordinal);
-                NativeUiFactory.UpdateFooterHint(entry.Hint, text, true);
-            }
-            layoutChanged |= entry.Order != order;
-            entry.Order = order;
-            if (layoutChanged)
-                LayoutStyledRow(state);
-            return entry.Hint;
-        }
-
-        internal static void ClearStyledWindow(string windowId)
-        {
-            StyledState state;
-            if (!StyledRows.TryGetValue(windowId, out state))
-                return;
-            for (int i = state.Entries.Count - 1; i >= 0; i--)
-                NativeUiFactory.DestroyFooterHint(state.Entries[i].Hint);
-            state.Entries.Clear();
-            StyledRows.Remove(windowId);
-        }
-
-        internal static float GetStyledUsedWidth(string windowId)
-        {
-            StyledState state;
-            return StyledRows.TryGetValue(windowId, out state)
-                ? state.UsedWidth : 0f;
         }
 
         internal static NativeUiFactory.FooterHintHandle RequestNativeHint(
@@ -473,12 +392,6 @@ namespace Cms21UiPlus
             RestoreFooterBackground(state);
             Windows.Remove(windowId);
             TryReleaseRenderAuditSubscription();
-        }
-
-        internal static void UpdateLayouts()
-        {
-            foreach (StyledState state in StyledRows.Values)
-                LayoutStyledRow(state);
         }
 
         private static void ScheduleLayout(WindowState state)
@@ -1223,48 +1136,6 @@ namespace Cms21UiPlus
                 current = current.parent;
             }
             return right;
-        }
-
-        private static void LayoutStyledRow(StyledState state)
-        {
-            state.UsedWidth = 0f;
-            if (state.Parent == null)
-                return;
-            state.Entries.Sort(delegate(StyledEntry left, StyledEntry right) {
-                return left.Order.CompareTo(right.Order);
-            });
-            float availableWidth = Mathf.Abs(state.Parent.rect.width);
-            float cursorX = 0f;
-            float cursorY = 0f;
-            float lineHeight = 0f;
-            const float spacing = 10f;
-            const float lineSpacing = 2f;
-            for (int i = 0; i < state.Entries.Count; i++) {
-                NativeUiFactory.FooterHintHandle hint =
-                    state.Entries[i].Hint;
-                if (hint == null || hint.Root == null || hint.Rect == null ||
-                    !hint.Root.activeSelf)
-                    continue;
-                float width = Mathf.Max(1f, hint.Width);
-                float height = Mathf.Max(1f, hint.Height);
-                if (cursorX > 0f && availableWidth > 0f &&
-                    cursorX + width > availableWidth) {
-                    cursorX = 0f;
-                    cursorY += lineHeight + lineSpacing;
-                    lineHeight = 0f;
-                }
-                RectTransform rect = hint.Rect;
-                rect.anchorMin = Vector2.zero;
-                rect.anchorMax = Vector2.zero;
-                rect.pivot = Vector2.zero;
-                rect.anchoredPosition = new Vector2(cursorX, cursorY);
-                rect.sizeDelta = new Vector2(width, height);
-                rect.localScale = Vector3.one;
-                cursorX += width + spacing;
-                lineHeight = Mathf.Max(lineHeight, height);
-                state.UsedWidth = Mathf.Max(state.UsedWidth,
-                    cursorX - spacing);
-            }
         }
 
     }

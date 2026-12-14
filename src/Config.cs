@@ -86,7 +86,6 @@ namespace Cms21UiPlus
     public static class GlobalState
     {
         public static bool IsGarageSceneActive;
-        public static bool IsMenuSceneActive;
         public static int LoadedProfileId;
         public static GameManager GameManager;
     }

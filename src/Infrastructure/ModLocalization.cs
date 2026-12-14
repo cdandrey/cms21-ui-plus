@@ -9,17 +9,13 @@ namespace Cms21UiPlus
 {
     internal sealed class ModLocalizationCatalog
     {
-        private readonly Dictionary<string, string> englishValues;
-        private readonly Dictionary<string, string> russianValues;
         private readonly Dictionary<string, string> activeValues;
 
         private ModLocalizationCatalog(Dictionary<string, string> english,
             Dictionary<string, string> russian)
         {
-            englishValues = english ?? NewMap();
-            russianValues = russian ?? NewMap();
-            activeValues = ModLocalization.IsRussian
-                ? russianValues : englishValues;
+            activeValues = (ModLocalization.IsRussian ? russian : english)
+                ?? NewMap();
         }
 
         private const string EnglishResourceName =
@@ -58,24 +54,6 @@ namespace Cms21UiPlus
             }
         }
 
-        public static bool TryReadManifest(string json,
-            out ModLocalizationCatalog catalog, out string error)
-        {
-            catalog = new ModLocalizationCatalog(NewMap(), NewMap());
-            error = string.Empty;
-            if (string.IsNullOrEmpty(json) || json.IndexOf(
-                "\"localization\"", StringComparison.Ordinal) < 0)
-                return true;
-
-            Dictionary<string, string> english;
-            Dictionary<string, string> russian;
-            if (!LocalizationJsonReader.TryReadLocalization(json,
-                out english, out russian, out error))
-                return false;
-            catalog = new ModLocalizationCatalog(english, russian);
-            return true;
-        }
-
         public string Get(string key, string fallback)
         {
             string value;
@@ -83,24 +61,6 @@ namespace Cms21UiPlus
                 return fallback;
             return activeValues.TryGetValue(key, out value)
                 ? value : fallback;
-        }
-
-        public string GetEnglish(string key, string fallback)
-        {
-            string value;
-            return !string.IsNullOrEmpty(key) &&
-                englishValues.TryGetValue(key, out value) ? value : fallback;
-        }
-
-        public bool HasBoth(string key)
-        {
-            string english;
-            string russian;
-            return !string.IsNullOrWhiteSpace(key) &&
-                englishValues.TryGetValue(key, out english) &&
-                russianValues.TryGetValue(key, out russian) &&
-                !string.IsNullOrWhiteSpace(english) &&
-                !string.IsNullOrWhiteSpace(russian);
         }
 
         private static Dictionary<string, string> NewMap()
@@ -112,35 +72,6 @@ namespace Cms21UiPlus
 
     internal static class LocalizationJsonReader
     {
-        public static bool TryReadLocalization(string json,
-            out Dictionary<string, string> english,
-            out Dictionary<string, string> russian, out string error)
-        {
-            english = null;
-            russian = null;
-            error = string.Empty;
-            int localizationStart;
-            int localizationEnd;
-            if (!TryFindObjectProperty(json, 0, "localization",
-                out localizationStart, out localizationEnd, out error))
-                return false;
-            int englishStart;
-            int englishEnd;
-            if (!TryFindObjectProperty(json, localizationStart, "en",
-                out englishStart, out englishEnd, out error))
-                return false;
-            int russianStart;
-            int russianEnd;
-            if (!TryFindObjectProperty(json, localizationStart, "ru",
-                out russianStart, out russianEnd, out error))
-                return false;
-            if (!TryReadStringMap(json.Substring(englishStart,
-                englishEnd - englishStart), out english, out error))
-                return false;
-            return TryReadStringMap(json.Substring(russianStart,
-                russianEnd - russianStart), out russian, out error);
-        }
-
         public static bool TryReadStringMap(string json,
             out Dictionary<string, string> result, out string error)
         {
@@ -179,100 +110,6 @@ namespace Cms21UiPlus
                 error = "Expected the end of a localization object.";
                 return false;
             }
-            return true;
-        }
-
-        private static bool TryFindObjectProperty(string json,
-            int objectStart, string propertyName, out int valueStart,
-            out int valueEnd, out string error)
-        {
-            valueStart = 0;
-            valueEnd = 0;
-            error = string.Empty;
-            int index = objectStart;
-            SkipWhitespace(json, ref index);
-            if (!Consume(json, ref index, '{')) {
-                error = "Expected an object containing '" + propertyName +
-                    "'.";
-                return false;
-            }
-            SkipWhitespace(json, ref index);
-            while (index < json.Length && json[index] != '}') {
-                string key;
-                if (!TryReadString(json, ref index, out key, out error))
-                    return false;
-                SkipWhitespace(json, ref index);
-                if (!Consume(json, ref index, ':')) {
-                    error = "Expected ':' after '" + key + "'.";
-                    return false;
-                }
-                SkipWhitespace(json, ref index);
-                int start = index;
-                if (!TrySkipValue(json, ref index, out error))
-                    return false;
-                if (string.Equals(key, propertyName,
-                    StringComparison.Ordinal)) {
-                    if (start >= json.Length || json[start] != '{') {
-                        error = "Property '" + propertyName +
-                            "' must be an object.";
-                        return false;
-                    }
-                    valueStart = start;
-                    valueEnd = index;
-                    return true;
-                }
-                SkipWhitespace(json, ref index);
-                if (index < json.Length && json[index] == ',') {
-                    index++;
-                    SkipWhitespace(json, ref index);
-                } else {
-                    break;
-                }
-            }
-            error = "Required object '" + propertyName +
-                "' was not found.";
-            return false;
-        }
-
-        private static bool TrySkipValue(string json, ref int index,
-            out string error)
-        {
-            error = string.Empty;
-            SkipWhitespace(json, ref index);
-            if (index >= json.Length) {
-                error = "Unexpected end of JSON.";
-                return false;
-            }
-            char current = json[index];
-            if (current == '"') {
-                string ignored;
-                return TryReadString(json, ref index, out ignored, out error);
-            }
-            if (current == '{' || current == '[') {
-                char open = current;
-                char close = open == '{' ? '}' : ']';
-                int depth = 0;
-                while (index < json.Length) {
-                    current = json[index];
-                    if (current == '"') {
-                        string ignored;
-                        if (!TryReadString(json, ref index, out ignored,
-                            out error))
-                            return false;
-                        continue;
-                    }
-                    index++;
-                    if (current == open)
-                        depth++;
-                    else if (current == close && --depth == 0)
-                        return true;
-                }
-                error = "Unterminated JSON container.";
-                return false;
-            }
-            while (index < json.Length && json[index] != ',' &&
-                json[index] != '}' && json[index] != ']')
-                index++;
             return true;
         }
 
@@ -440,33 +277,6 @@ namespace Cms21UiPlus
                 : IsRussianLanguageName(language);
         }
 
-        public static string GetApplyModeText(ModSettingApplyMode mode)
-        {
-            switch (mode) {
-                case ModSettingApplyMode.ReopenWindow:
-                    return Get("LOC_ApplyModeReopenWindow");
-                case ModSettingApplyMode.ReloadLocation:
-                    return Get("LOC_ApplyModeReloadLocation");
-                case ModSettingApplyMode.RestartGame:
-                    return Get("LOC_ApplyModeRestartGame");
-                default:
-                    return Get("LOC_ApplyModeImmediate");
-            }
-        }
-
-        public static string GetApplyModeStatus(ModSettingApplyMode mode)
-        {
-            switch (mode) {
-                case ModSettingApplyMode.ReopenWindow:
-                    return Get("LOC_ApplyStatusReopenWindow");
-                case ModSettingApplyMode.ReloadLocation:
-                    return Get("LOC_ApplyStatusReloadLocation");
-                case ModSettingApplyMode.RestartGame:
-                    return Get("LOC_ApplyStatusRestartGame");
-                default:
-                    return Get("LOC_ApplyStatusImmediate");
-            }
-        }
     }
 
     [HarmonyPatch(typeof(Localization), nameof(Localization.SetLanguage))]
@@ -476,7 +286,6 @@ namespace Cms21UiPlus
         private static void Postfix(string __0)
         {
             ModLocalization.SetGameLanguage(__0);
-            ModSettingsMenuFeature.OnLanguageChanged();
         }
     }
 }

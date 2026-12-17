@@ -11,9 +11,7 @@ namespace Cms21UiPlus
         private readonly HashSet<int> dirty = new HashSet<int>();
         private readonly HashSet<int> unreadable = new HashSet<int>();
         private readonly DataContractJsonSerializer serializer =
-            new DataContractJsonSerializer(typeof(T), new DataContractJsonSerializerSettings {
-                UseSimpleDictionaryFormat = true
-            });
+            new DataContractJsonSerializer(typeof(T));
 
         private static string GetPath(int profile)
         {

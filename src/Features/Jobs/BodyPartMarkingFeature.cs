@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Runtime.Serialization;
 using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
@@ -21,8 +22,134 @@ namespace Cms21UiPlus
     [HarmonyPatch]
     public static class BodyPartMarkingFeature
     {
-        private const string Marked = "merkattuBody";
-        private const string Unmarked = "unmerkattuBody";
+        private const int BodyMaskMarkerIndex = 0;
+        private const int BodyMaskLength = 9;
+
+        [DataContract]
+        private sealed class MarkingUserData
+        {
+            public MarkingUserData() { }
+
+            [DataMember]
+            public Dictionary<string, List<string>> BodyMarking =
+                new Dictionary<string, List<string>>();
+        }
+
+        private static readonly ProfileUserData<MarkingUserData> MarkingData =
+            new ProfileUserData<MarkingUserData>();
+        private static readonly Dictionary<int, string> RestoredVehicles =
+            new Dictionary<int, string>();
+
+        internal static void SaveMarkingUserData()
+        {
+            MarkingData.Save();
+        }
+
+        private static string GetVehicleStorageKey(CarLoader loader)
+        {
+            if (loader == null || !loader.IsCarLoaded() || loader.LicensePlatesData == null)
+                return null;
+            string plate = loader.LicensePlatesData.FactoryLicensePlateNumber;
+            if (string.IsNullOrEmpty(plate))
+                return null;
+            return loader.carToLoad + "|" + loader.ConfigVersion + "|" + plate;
+        }
+
+        private static string GetBodySlotStorageKey(CarPart part)
+        {
+            return part.handle != null ? part.handle.name : part.name;
+        }
+
+        private static Dictionary<string, List<string>> GetBodyMarkingData()
+        {
+            MarkingUserData data = MarkingData.Current;
+            if (data.BodyMarking == null)
+                data.BodyMarking = new Dictionary<string, List<string>>();
+            return data.BodyMarking;
+        }
+
+        private static void StoreBodyMark(CarLoader loader, CarPart part, bool marked)
+        {
+            string vehicleKey = GetVehicleStorageKey(loader);
+            string slotKey = GetBodySlotStorageKey(part);
+            if (string.IsNullOrEmpty(vehicleKey) || string.IsNullOrEmpty(slotKey))
+                return;
+            var data = GetBodyMarkingData();
+            List<string> parts;
+            if (!data.TryGetValue(vehicleKey, out parts)) {
+                if (!marked)
+                    return;
+                parts = new List<string>();
+                data.Add(vehicleKey, parts);
+            }
+            if (marked) {
+                if (parts.Contains(slotKey))
+                    return;
+                parts.Add(slotKey);
+            } else {
+                if (!parts.Remove(slotKey))
+                    return;
+                if (parts.Count == 0)
+                    data.Remove(vehicleKey);
+            }
+            MarkingData.MarkDirty();
+        }
+
+        private static bool RestoreBodyMarks(CarLoader loader)
+        {
+            string key = GetVehicleStorageKey(loader);
+            List<string> parts;
+            if (string.IsNullOrEmpty(key) ||
+                !GetBodyMarkingData().TryGetValue(key, out parts) || parts == null)
+                return false;
+            string binding = key + "|" + ReadBodyVehicleGuid(loader);
+            int id = loader.GetInstanceID();
+            string previous;
+            if (RestoredVehicles.TryGetValue(id, out previous) && previous == binding)
+                return parts.Count != 0;
+            RestoredVehicles[id] = binding;
+            foreach (CarPart part in loader.GetCarParts()) {
+                if (part == null || !parts.Contains(GetBodySlotStorageKey(part)))
+                    continue;
+                WriteBodyMark(part, true);
+                hasActiveHighlights = true;
+            }
+            return parts.Count != 0;
+        }
+
+        private static bool IsBodyPartMarked(CarPart carPart)
+        {
+            string mask = carPart.AdditionalString;
+            return !string.IsNullOrEmpty(mask) && mask[BodyMaskMarkerIndex] == '1';
+        }
+
+        private static string ReadBodyVehicleGuid(CarLoader loader)
+        {
+            try {
+                return loader.GetGUID().ToString("D");
+            } catch (Exception exception) {
+                return "<" + exception.GetType().Name + ": " + exception.Message + ">";
+            }
+        }
+
+        private static void WriteBodyMark(CarPart carPart, bool marked)
+        {
+            string previous = carPart.AdditionalString;
+            string remainder = string.IsNullOrEmpty(previous) ?
+                new string('0', BodyMaskLength - 1) : previous.Substring(1);
+            carPart.AdditionalString = (marked ? "1" : "0") + remainder;
+        }
+
+        private static void SetBodyPartMarked(CarLoader carLoader, CarPart carPart, bool marked)
+        {
+            WriteBodyMark(carPart, marked);
+            StoreBodyMark(carLoader, carPart, marked);
+            if (!marked && carPart.handle != null) {
+                InteractiveObject interactive = carPart.handle.GetComponent<InteractiveObject>();
+                if (interactive != null)
+                    interactive.HighlightNone();
+            }
+        }
 
         private sealed class CallbackBinding
         {
@@ -52,12 +179,21 @@ namespace Cms21UiPlus
             highlightRequestVersion++;
             hasActiveHighlights = false;
             lastMouseOverObject = null;
+            RestoredVehicles.Clear();
 
             foreach (CallbackBinding binding in CallbackBindings.Values) {
                 if (binding.Interactive != null)
                     binding.Interactive.OnTakeOnFinished = binding.Previous;
             }
             CallbackBindings.Clear();
+        }
+
+        [HarmonyPatch(typeof(GameMode), "SetCurrentMode", new Type[] { typeof(gameMode) })]
+        [HarmonyPostfix]
+        private static void SaveAfterUiMode(GameMode __instance)
+        {
+            if (__instance.GetCurrentMode() != gameMode.UI)
+                SaveMarkingUserData();
         }
 
         [HarmonyPatch(typeof(GameScript), nameof(GameScript.SetIOMouseOver))]
@@ -89,6 +225,7 @@ namespace Cms21UiPlus
                 CarLoader carLoader = gameScript.GetIOMouseOverCarLoader2();
                 if (carLoader == null)
                     return;
+                RestoreBodyMarks(carLoader);
 
                 Job job = GlobalState.GameManager.OrderGenerator.GetJobForCarLoader(
                     CarLoaderPlaces.Get().GetCarLoaderId(carLoader));
@@ -110,15 +247,15 @@ namespace Cms21UiPlus
                         part.CanBeMarked = true;
                         if (part.MarkAction == null) {
                             part.MarkAction = new Action<bool>(marked => {
-                                carPart.AdditionalString = marked ? Marked : Unmarked;
+                                SetBodyPartMarked(carLoader, carPart, marked);
                                 if (marked)
                                     hasActiveHighlights = true;
                                 RequestHighlightRefresh();
                             });
                         }
 
-                        if (carPart.AdditionalString == Marked) {
-                            part.IsMarked = true;
+                        part.IsMarked = IsBodyPartMarked(carPart);
+                        if (part.IsMarked) {
                             hasActiveHighlights = true;
                         }
                     }
@@ -131,11 +268,12 @@ namespace Cms21UiPlus
 
         private static void RefreshWhenMouseTargetChanges(GameObject current)
         {
-            if (!IsEnabled || !hasActiveHighlights || lastMouseOverObject == current)
+            if (!IsEnabled || lastMouseOverObject == current)
                 return;
 
             lastMouseOverObject = current;
-            RequestHighlightRefresh();
+            if (hasActiveHighlights || GetBodyMarkingData().Count != 0)
+                RequestHighlightRefresh();
         }
 
         private static void RequestHighlightRefresh()
@@ -177,14 +315,16 @@ namespace Cms21UiPlus
             CarLoader carLoader = gameScript != null
                 ? gameScript.GetIOMouseOverCarLoader2()
                 : null;
-            if (carLoader == null || !hasActiveHighlights)
+            if (carLoader == null)
+                return;
+            if (!RestoreBodyMarks(carLoader) && !hasActiveHighlights)
                 return;
 
             bool anyMarked = false;
             foreach (CarPart carPart in carLoader.GetCarParts()) {
                 try {
                     if (carPart == null || carPart.handle == null ||
-                        string.IsNullOrEmpty(carPart.AdditionalString))
+                        !IsBodyPartMarked(carPart))
                         continue;
 
                     InteractiveObject interactive =
@@ -192,14 +332,10 @@ namespace Cms21UiPlus
                     if (interactive == null)
                         continue;
 
-                    if (carPart.AdditionalString == Marked) {
-                        anyMarked = true;
-                        interactive.HighlightAll(Color.cyan);
-                        ConfigureFinishedBodyPartUnmark(
-                            carLoader, carPart, interactive);
-                    } else {
-                        interactive.HighlightNone();
-                    }
+                    anyMarked = true;
+                    interactive.HighlightAll(Color.cyan);
+                    ConfigureFinishedBodyPartUnmark(
+                        carLoader, carPart, interactive);
                 } catch (Exception exception) {
                     ModLogger.Log("[Jobs] Failed to refresh body-part highlight." +
                         Environment.NewLine + exception,
@@ -251,7 +387,7 @@ namespace Cms21UiPlus
 
                 foreach (JobPart jobPart in task.Parts) {
                     if (carPart.name == jobPart.ID && carPart.Condition > 0.99f) {
-                        carPart.AdditionalString = Unmarked;
+                        SetBodyPartMarked(carLoader, carPart, false);
                         RequestHighlightRefresh();
                         return;
                     }

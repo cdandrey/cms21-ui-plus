@@ -59,6 +59,7 @@ manifest. All listed switches use `immediate` except `skipStartupVideosTotally` 
 - Repairability in every window that exposes this control: off → repairable only → non-repairable only.
 - Quality in every window that exposes this control: off → upgraded (1–3 stars) → 1 star → 2 stars → 3 stars → not upgraded (0 stars).
 - Barn and junkyard shopping list: off (grey) → listed parts only (white) → unlisted parts only (red). The shopping-list icon is immediately before the ownership filter, including in the improved Return to Garage window. Matching uses the current profile’s shopping list, including tire and rim dimensions. An assembly counts as listed if at least one component is listed.
+- Barn and junkyard shop categories: the tablet icon opens the same include/exclude shop matrix as the shopping list, including in the improved Return to Garage window.
 - Barn and junkyard ownership: off → owned → missing. A matching copy at 50% condition or better counts as owned for this filter.
 - Garage inventory and warehouse package state: off → packages only → single positions only. The package state is calculated after the other active quick filters, so a name with one remaining matching copy is treated as a single position.
 
@@ -103,7 +104,7 @@ Shopping-list ownership sorting uses the same shared part-identity rules as the 
 | In-game setting | Config flag | Default | Detailed behavior |
 |---|---|---:|---|
 | **Unmark completed job parts** | `unmarkFinishedParts` | `true` | After a marked mechanical part is mounted and reaches the condition required by the active job, removes the required-part highlight automatically. It does not complete unrelated job requirements or alter the part condition. |
-| **Mark required body parts** | `markBodyParts` | `true` | Extends the job marking workflow to required body panels, including the cyan visual highlight and completion callback path used when the correct panel is installed. Existing game callbacks are preserved and invoked. |
+| **Mark required body parts** | `markBodyParts` | `true` | Extends the job marking workflow to required body panels, including the cyan visual highlight and completion callback path used when the correct panel is installed. Existing game callbacks are preserved and invoked. Uses only the first character of the shared CarPart.AdditionalString bit mask; the remaining examination bits are preserved. Marks persist across vehicle reconstruction and restarts in the mod's per-profile `user data` JSON, keyed by factory license plate, model, configuration and physical part slot. |
 | **Quick mount-mode switch** | `quickSwitchMountModes` | `true` | On release of either configured key, switches only between the matching assemble/disassemble pair for interior, part selection, bonus/workbench and garage modes. It does nothing in unrelated game modes or outside the garage. |
 
 Keyboard bindings are stored separately in `KeyBindings.cfg`:

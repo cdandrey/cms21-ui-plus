@@ -139,6 +139,8 @@ namespace Cms21UiPlus
             QualityQuickFilterMode.Off;
         private static QualityQuickFilterMode garageQualityFilterMode =
             QualityQuickFilterMode.Off;
+        private static readonly RepairSpecializationFilterState junkyardShopFilters =
+            new RepairSpecializationFilterState();
         private static ShoppingListQuickFilterMode shoppingListFilterMode =
             ShoppingListQuickFilterMode.Off;
         private static OwnedQuickFilterMode ownedFilterMode = OwnedQuickFilterMode.Off;
@@ -186,6 +188,7 @@ namespace Cms21UiPlus
             garageQualityFilterMode = QualityQuickFilterMode.Off;
             ownedFilterMode = OwnedQuickFilterMode.Off;
             shoppingListFilterMode = ShoppingListQuickFilterMode.Off;
+            junkyardShopFilters.Reset();
             packageFilterMode = PackageQuickFilterMode.Off;
             inventoryTuningFilterMode = TuningQuickFilterMode.Off;
         }

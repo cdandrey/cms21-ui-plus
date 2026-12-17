@@ -56,6 +56,7 @@ namespace Cms21UiPlus
         {
             if (!initialized)
                 return;
+            BodyPartMarkingFeature.SaveMarkingUserData();
             SaveProfileMemory();
         }
 
@@ -70,8 +71,10 @@ namespace Cms21UiPlus
             if (garageStillLoaded)
                 return;
 
-            if (sceneName == "garage")
+            if (sceneName == "garage") {
+                BodyPartMarkingFeature.SaveMarkingUserData();
                 SaveProfileMemory();
+            }
 
             InventoryFilterManager.ResetAll();
             FilteredWarehouseTransferFeature.Reset();

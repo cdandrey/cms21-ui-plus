@@ -59,6 +59,9 @@ namespace Cms21UiPlus
         private static OwnedQuickFilterMode ownedMode;
         private static ShoppingListQuickFilterMode shoppingListMode;
         private static TuningQuickFilterMode tuningMode;
+        private static readonly RepairSpecializationFilterState shopFilters =
+            new RepairSpecializationFilterState();
+        private static Image shopButton;
         private static Image conditionButton;
         private static Image repairButton;
         private static Image qualityButton;
@@ -127,6 +130,7 @@ namespace Cms21UiPlus
             qualityMode = QualityQuickFilterMode.Off;
             ownedMode = OwnedQuickFilterMode.Off;
             shoppingListMode = ShoppingListQuickFilterMode.Off;
+            shopFilters.Reset();
             tuningMode = TuningQuickFilterMode.Off;
             searchText = string.Empty;
             minimumPrice = 0;
@@ -141,6 +145,7 @@ namespace Cms21UiPlus
             qualityButton = null;
             ownedButton = null;
             shoppingListButton = null;
+            shopButton = null;
             priceButtonLabel = null;
             activeWindow = null;
         }
@@ -454,6 +459,7 @@ namespace Cms21UiPlus
             qualityMode = QualityQuickFilterMode.Off;
             ownedMode = OwnedQuickFilterMode.Off;
             shoppingListMode = ShoppingListQuickFilterMode.Off;
+            shopFilters.Reset();
             tuningMode = TuningQuickFilterMode.Off;
             searchText = string.Empty;
             minimumPrice = 0;
@@ -503,7 +509,7 @@ namespace Cms21UiPlus
             Sprite shoppingListIcon = InventoryIconProvider.GetNativeShoppingListIcon();
             bool showShoppingList = shoppingListIcon != null;
             root.sizeDelta = new Vector2(ButtonSpacing *
-                (showShoppingList ? 6f : 5f) + ButtonSize,
+                (showShoppingList ? 7f : 6f) + ButtonSize,
                 ButtonSize);
             root.localScale = Vector3.one;
 
@@ -546,7 +552,15 @@ namespace Cms21UiPlus
                 InventoryFilterManager.CreateTuningQuickFilterMenu(
                     SelectTuning, InventoryIconProvider.GetNativeTuningIcon(
                         window.transform)));
-            EnsurePriceRangeButton(root, showShoppingList ? 6 : 5);
+            shopButton = EnsureFilterButton(root, "Shop", showShoppingList ? 6 : 5,
+                ShoppingListShopFilterFeature.GetShopMenuIcon(),
+                ShoppingListShopFilterFeature.CreateShopFilterMenu(
+                    ShoppingListShopFilterFeature.FindNativeShopGrid(window.transform.parent),
+                    shopFilters, delegate () {
+                        UpdateFilterVisuals();
+                        ApplyFilters();
+                    }));
+            EnsurePriceRangeButton(root, showShoppingList ? 7 : 6);
             UpdateFilterVisuals();
             root.gameObject.SetActive(true);
         }
@@ -1096,6 +1110,8 @@ namespace Cms21UiPlus
                 QualityMode = qualityMode,
                 OwnedMode = ownedMode,
                 TuningMode = tuningMode,
+                RequiredShopMask = shopFilters.RequiredMask,
+                ExcludedShopMask = shopFilters.ExcludedMask,
             };
             criteria.SetShoppingListFilter(shoppingListMode);
             for (int index = 0; index < Cards.Count; index++) {
@@ -1212,6 +1228,8 @@ namespace Cms21UiPlus
                     : tuningMode == TuningQuickFilterMode.StandardOnly
                         ? new Color32(255, 0, 0, 255) : ActiveButtonColor;
             }
+            if (shopButton != null)
+                shopButton.color = shopFilters.HasAny ? ActiveButtonColor : DisabledButtonColor;
             UpdatePriceRangeControls();
         }
 

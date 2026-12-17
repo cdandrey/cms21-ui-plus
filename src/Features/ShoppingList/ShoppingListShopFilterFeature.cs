@@ -83,6 +83,8 @@ namespace Cms21UiPlus
             new Dictionary<string, ShopType>(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, int> ItemShopMaskCache =
             new Dictionary<string, int>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, int> ExactItemShopMaskCache =
+            new Dictionary<string, int>(StringComparer.Ordinal);
         private static readonly PropertyInfo PartPropertyShopNameProperty =
             AccessTools.Property(typeof(PartProperty), "ShopName");
         private static readonly FieldInfo PartPropertyShopNameField =
@@ -290,7 +292,7 @@ namespace Cms21UiPlus
             rootRect.sizeDelta = new Vector2(totalWidth, ButtonSize);
             rootRect.localScale = Vector3.one;
 
-            Transform sourceGrid = FindNativeShopGrid(window);
+            Transform sourceGrid = FindNativeShopGrid(window.transform.parent);
             if (shopIcon == null)
                 shopIcon = GetShopMenuIcon();
             for (int i = 0; i < ButtonOrder.Length; i++) {
@@ -344,16 +346,8 @@ namespace Cms21UiPlus
                             ApplyFilters(window);
                         });
                 default:
-                    var options = new List<QuickFilterMenuOption>();
-                    for (int column = 0; column < FilterOrder.Length; column++) {
-                        int bit = 1 << column;
-                        Sprite sprite = GetFilterSprite(sourceGrid,
-                            FilterOrder[column], column);
-                        InventoryFilterManager.AddTriStateFilterMatrixColumn(
-                            options, column, sprite, ShopFilters, bit,
-                            () => MatrixChanged(window));
-                    }
-                    return options.ToArray();
+                    return CreateShopFilterMenu(sourceGrid, ShopFilters,
+                        () => MatrixChanged(window));
             }
         }
 
@@ -400,7 +394,20 @@ namespace Cms21UiPlus
             return image;
         }
 
-        private static Sprite GetShopMenuIcon()
+        internal static QuickFilterMenuOption[] CreateShopFilterMenu(
+            Transform sourceGrid, RepairSpecializationFilterState state, Action changed)
+        {
+            var options = new List<QuickFilterMenuOption>();
+            for (int column = 0; column < FilterOrder.Length; column++) {
+                int bit = 1 << column;
+                Sprite sprite = GetFilterSprite(sourceGrid, FilterOrder[column], column);
+                InventoryFilterManager.AddTriStateFilterMatrixColumn(
+                    options, column, sprite, state, bit, changed);
+            }
+            return options.ToArray();
+        }
+
+        internal static Sprite GetShopMenuIcon()
         {
             UnityEngine.Object resource = Resources.Load(
                 "Sprites/PieMenu/tablet", Il2CppType.Of<Sprite>());
@@ -435,12 +442,11 @@ namespace Cms21UiPlus
             return FallbackY;
         }
 
-        private static Transform FindNativeShopGrid(ShopListWindow window)
+        internal static Transform FindNativeShopGrid(Transform root)
         {
-            if (window == null || window.transform.parent == null)
+            if (root == null)
                 return null;
-
-            Transform shop = window.transform.parent.Find("Shop");
+            Transform shop = root.Find("Shop");
             Transform shopSelection = shop != null
                 ? shop.Find("ShopSelectionMenu") : null;
             return shopSelection != null
@@ -758,6 +764,23 @@ namespace Cms21UiPlus
             return shopMask != 0;
         }
 
+        internal static bool MatchesItemShop(Item item, int requiredMask, int excludedMask)
+        {
+            if (requiredMask == 0 && excludedMask == 0)
+                return true;
+            int mask;
+            if (!ExactItemShopMaskCache.TryGetValue(item.ID, out mask)) {
+                mask = 0;
+                GameInventory inventory = Singleton<GameInventory>.Instance;
+                if (inventory != null) {
+                    AddItemShopType(inventory, item.ID, ref mask);
+                    ExactItemShopMaskCache[item.ID] = mask;
+                }
+            }
+            return (mask & excludedMask) == 0 &&
+                (requiredMask == 0 || (mask & requiredMask) != 0);
+        }
+
         private static void AddItemShopType(GameInventory inventory,
             string itemID, ref int shopMask)
         {
@@ -766,6 +789,16 @@ namespace Cms21UiPlus
                 return;
 
             PartProperty property = inventory.GetItemProperty(itemID);
+            if (property != null) {
+                if (property.SpecialGroup == SpecialGroup.Tire) {
+                    TryAddShopType(ShopType.Tire, ref shopMask);
+                    return;
+                }
+                if (property.SpecialGroup == SpecialGroup.Rim) {
+                    TryAddShopType(ShopType.Rims, ref shopMask);
+                    return;
+                }
+            }
             string shopName = GetPartPropertyShopName(property);
             if (string.IsNullOrEmpty(shopName))
                 return;

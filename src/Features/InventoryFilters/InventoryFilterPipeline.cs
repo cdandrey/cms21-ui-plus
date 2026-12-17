@@ -283,8 +283,11 @@ namespace Cms21UiPlus
                 : OwnedQuickFilterMode.Off;
             criteria.SetShoppingListFilter(junkyardContext
                 ? shoppingListFilterMode : ShoppingListQuickFilterMode.Off);
-            if (junkyardContext)
+            if (junkyardContext) {
+                criteria.RequiredShopMask = junkyardShopFilters.RequiredMask;
+                criteria.ExcludedShopMask = junkyardShopFilters.ExcludedMask;
                 criteria.SearchText = GetTravelCollectedSearchText(inventory);
+            }
             else {
                 // Inventory and warehouse search remains entirely native. The game has
                 // already narrowed the list before DrawPage reaches this pipeline.

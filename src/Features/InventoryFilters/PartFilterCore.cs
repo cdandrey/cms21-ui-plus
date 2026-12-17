@@ -46,6 +46,11 @@ namespace Cms21UiPlus
         public QualityQuickFilterMode QualityMode = QualityQuickFilterMode.Off;
         public OwnedQuickFilterMode OwnedMode = OwnedQuickFilterMode.Off;
         public TuningQuickFilterMode TuningMode = TuningQuickFilterMode.Off;
+        internal int RequiredShopMask;
+        internal int ExcludedShopMask;
+        internal bool UsesShopFilter {
+            get { return RequiredShopMask != 0 || ExcludedShopMask != 0; }
+        }
         internal ShoppingListQuickFilterMode ShoppingListMode;
         internal HashSet<string> ShoppingListKeys;
         public bool UseJunkyardConditionModes;
@@ -129,7 +134,7 @@ namespace Cms21UiPlus
             get {
                 return UsesSearch || UsesConditionFilter || UsesRepairabilityFilter ||
                     UsesRepairSpecializationFilter || UsesQualityFilter ||
-                    UsesOwnedFilter || UsesTuningFilter || UsesShoppingListFilter;
+                    UsesOwnedFilter || UsesTuningFilter || UsesShoppingListFilter || UsesShopFilter;
             }
         }
     }
@@ -233,23 +238,37 @@ namespace Cms21UiPlus
 
             if (!criteria.UsesConditionFilter &&
                 !criteria.UsesRepairabilityFilter &&
-                !criteria.UsesQualityFilter && !criteria.UsesTuningFilter)
+                !criteria.UsesQualityFilter && !criteria.UsesTuningFilter &&
+                !criteria.UsesShopFilter)
                 return true;
             if (group.ItemList == null)
                 return false;
 
+            bool matches = false;
             foreach (Item groupItem in group.ItemList) {
-                if (MatchesItem(groupItem, criteria, false))
-                    return true;
+                if (criteria.ExcludedShopMask != 0 && groupItem != null &&
+                    !ShoppingListShopFilterFeature.MatchesItemShop(groupItem,
+                        0, criteria.ExcludedShopMask))
+                    return false;
+                if (!matches && MatchesItem(groupItem, criteria, false)) {
+                    if (criteria.ExcludedShopMask == 0)
+                        return true;
+                    matches = true;
+                }
             }
 
-            return false;
+            return matches;
         }
 
         private static bool MatchesItem(Item item, PartFilterCriteria criteria,
             bool includeOwnedFilter = true)
         {
             if (item == null)
+                return false;
+
+            if (criteria.UsesShopFilter &&
+                !ShoppingListShopFilterFeature.MatchesItemShop(item,
+                    criteria.RequiredShopMask, criteria.ExcludedShopMask))
                 return false;
 
             if (criteria.UsesConditionFilter &&

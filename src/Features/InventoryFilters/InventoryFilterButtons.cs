@@ -52,6 +52,7 @@ namespace Cms21UiPlus
         private const string ConditionButtonName = "QInventoryQuickFilterCondition";
         private const string RepairButtonName = "QInventoryQuickFilterRepair";
         private const string QualityButtonName = "QInventoryQuickFilterQuality";
+        private const string ShopButtonName = "QInventoryQuickFilterShop";
         private const string ShoppingListButtonName = "QInventoryQuickFilterShoppingList";
         private const string OwnedButtonName = "QInventoryQuickFilterOwned";
         private const string PackageButtonName = "QInventoryQuickFilterPackage";
@@ -116,6 +117,7 @@ namespace Cms21UiPlus
             Package,
             Tuning,
             ShoppingList,
+            Shop,
         }
 
         public static void EnsureButtons(BaseInventory inventory)
@@ -197,6 +199,7 @@ namespace Cms21UiPlus
                 junkyardQualityFilterMode = QualityQuickFilterMode.Off;
                 ownedFilterMode = OwnedQuickFilterMode.Off;
                 shoppingListFilterMode = ShoppingListQuickFilterMode.Off;
+                junkyardShopFilters.Reset();
                 inventoryTuningFilterMode = TuningQuickFilterMode.Off;
             } else {
                 garageConditionFilterMode = GarageConditionFilterMode.Off;
@@ -405,6 +408,7 @@ namespace Cms21UiPlus
             Transform qualityButton = FindSingleButton(buttonRoot, QualityButtonName);
             Transform ownedButton = FindSingleButton(buttonRoot, OwnedButtonName);
             Transform shoppingListButton = FindSingleButton(buttonRoot, ShoppingListButtonName);
+            Transform shopButton = FindSingleButton(buttonRoot, ShopButtonName);
             Transform packageButton = FindSingleButton(buttonRoot, PackageButtonName);
             Transform tuningButton = FindSingleButton(buttonRoot, TuningButtonName);
 
@@ -460,6 +464,18 @@ namespace Cms21UiPlus
                 shoppingListButton = null;
             }
 
+            if (junkyardContext) {
+                if (shopButton == null)
+                    shopButton = CreateButton(inventory, buttonRoot,
+                        ShopButtonName, QuickFilterButtonKind.Shop);
+                ConfigureButton(shopButton, inventory, QuickFilterButtonKind.Shop);
+            } else if (shopButton != null) {
+                UnregisterQuickFilterMenu(shopButton.GetComponent<Button>());
+                shopButton.gameObject.SetActive(false);
+                UnityEngine.Object.Destroy(shopButton.gameObject);
+                shopButton = null;
+            }
+
             ConfigureButton(conditionButton, inventory, QuickFilterButtonKind.Condition);
             if (!expandedPackage)
                 ConfigureButton(repairButton, inventory,
@@ -483,6 +499,9 @@ namespace Cms21UiPlus
                 PositionShoppingListButton(conditionButton, repairButton,
                     qualityButton, tuningButton, shoppingListButton);
                 UpdateShoppingListButtonVisual(shoppingListButton);
+                PositionShopButton(conditionButton, repairButton, qualityButton,
+                    tuningButton, shoppingListButton, ownedButton, shopButton);
+                UpdateShopButtonVisual(shopButton);
             }
         }
 
@@ -543,6 +562,8 @@ namespace Cms21UiPlus
                     return InventoryIconProvider.GetWhiteConditionIcon();
                 case QuickFilterButtonKind.Quality:
                     return InventoryIconProvider.GetQualityIcon();
+                case QuickFilterButtonKind.Shop:
+                    return ShoppingListShopFilterFeature.GetShopMenuIcon();
                 case QuickFilterButtonKind.ShoppingList:
                     return InventoryIconProvider.GetNativeShoppingListIcon();
                 case QuickFilterButtonKind.Owned:
@@ -634,6 +655,13 @@ namespace Cms21UiPlus
                     delegate (TuningQuickFilterMode mode) {
                         SelectTuningFilter(ResolveActiveInventory(inventory), mode);
                     }, InventoryIconProvider.GetNativeTuningIcon(inventory.transform));
+            } else if (kind == QuickFilterButtonKind.Shop) {
+                menuOptions = ShoppingListShopFilterFeature.CreateShopFilterMenu(
+                    ShoppingListShopFilterFeature.FindNativeShopGrid(inventory.transform.root),
+                    junkyardShopFilters, delegate () {
+                        PartFilterPanelController.ClearSelectedControl();
+                        RedrawInventory(ResolveActiveInventory(inventory));
+                    });
             } else if (kind == QuickFilterButtonKind.ShoppingList) {
                 menuOptions = CreateShoppingListQuickFilterMenu(
                     delegate (ShoppingListQuickFilterMode mode) {
@@ -702,6 +730,39 @@ namespace Cms21UiPlus
                     button.GetComponent<RectTransform>().anchoredPosition +=
                         Vector2.left * ButtonSpacing;
             }
+        }
+
+        private static void PositionShopButton(Transform conditionButton,
+            Transform repairButton, Transform qualityButton, Transform tuningButton,
+            Transform shoppingListButton, Transform ownedButton, Transform shopButton)
+        {
+            if (ownedButton == null || shopButton == null)
+                return;
+            RectTransform source = ownedButton.GetComponent<RectTransform>();
+            RectTransform rect = shopButton.GetComponent<RectTransform>();
+            if (source == null || rect == null)
+                return;
+            rect.SetParent(source.parent, false);
+            rect.anchorMin = source.anchorMin;
+            rect.anchorMax = source.anchorMax;
+            rect.pivot = source.pivot;
+            rect.sizeDelta = new Vector2(ButtonSize, ButtonSize);
+            rect.anchoredPosition = source.anchoredPosition;
+            foreach (Transform button in new[] { conditionButton, repairButton,
+                    qualityButton, tuningButton, shoppingListButton, ownedButton }) {
+                if (button != null)
+                    button.GetComponent<RectTransform>().anchoredPosition +=
+                        Vector2.left * ButtonSpacing;
+            }
+        }
+
+        private static void UpdateShopButtonVisual(Transform button)
+        {
+            if (button == null)
+                return;
+            Image image = button.GetComponent<Image>();
+            if (image != null)
+                image.color = junkyardShopFilters.HasAny ? ActiveButtonColor : DisabledButtonColor;
         }
 
         internal static QuickFilterMenuOption[] CreateShoppingListQuickFilterMenu(
@@ -2306,6 +2367,7 @@ namespace Cms21UiPlus
                     FindDeepChild(buttonRoot, TuningButtonName));
                 UpdateShoppingListButtonVisual(
                     FindDeepChild(buttonRoot, ShoppingListButtonName));
+                UpdateShopButtonVisual(FindDeepChild(buttonRoot, ShopButtonName));
 
                 InputField activeSearchField = FindSearchField(inventory, true);
                 if (activeSearchField != null && !IsBarnOrJunkyardScene()) {

@@ -83,6 +83,7 @@
     <Compile Include="src\Infrastructure\GameplayRepairSkillBridge.cs" />
     <Compile Include="src\Infrastructure\ModLocalization.cs" />
     <Compile Include="src\Infrastructure\ModLogger.cs" />
+    <Compile Include="src\Infrastructure\ProfileUserData.cs" />
     <Compile Include="src\Infrastructure\TextFormatting.cs" />
     <Compile Include="src\Infrastructure\TextureLoader.cs" />
     <Compile Include="src\Infrastructure\UnityEventUtility.cs" />
